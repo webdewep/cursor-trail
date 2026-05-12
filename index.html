@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Custom Cursor + Canvas Trail</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    /* Скрываем системный курсор только на устройствах с мышью */
+    @media (pointer: fine) {
+      * { cursor: none !important; }
+    }
+
+    :root {
+      --bg: #0e0e0e;
+      --text: #e8e8e8;
+      --muted: #555;
+      --accent: #e8e8e8;
+    }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      overflow-x: hidden;
+      min-height: 300vh;
+    }
+
+    /* ── Canvas — поверх всего, не перехватывает клики ── */
+    #trail-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 9999;
+    }
+
+    /* ── Кастомный курсор ── */
+    #cursor-dot {
+      position: fixed;
+      width: 8px;
+      height: 8px;
+      background: var(--accent);
+      border-radius: 50%;
+      pointer-events: none;
+      z-index: 10000;
+      transform: translate(-50%, -50%);
+      transition: width .25s ease, height .25s ease, background .25s ease, opacity .25s ease;
+      will-change: transform;
+    }
+
+    #cursor-ring {
+      position: fixed;
+      width: 36px;
+      height: 36px;
+      border: 1.5px solid rgba(232,232,232,.55);
+      border-radius: 50%;
+      pointer-events: none;
+      z-index: 10000;
+      transform: translate(-50%, -50%);
+      transition: width .35s cubic-bezier(.23,1,.32,1),
+                  height .35s cubic-bezier(.23,1,.32,1),
+                  border-color .35s ease,
+                  opacity .25s ease;
+      will-change: transform;
+    }
+
+    /* Hover-состояние курсора */
+    #cursor-dot.is-hovering {
+      width: 4px;
+      height: 4px;
+      background: #fff;
+    }
+
+    #cursor-ring.is-hovering {
+      width: 52px;
+      height: 52px;
+      border-color: rgba(232,232,232,.9);
+    }
+
+    /* Click-состояние */
+    #cursor-dot.is-clicking {
+      width: 6px;
+      height: 6px;
+      opacity: .5;
+    }
+
+    #cursor-ring.is-clicking {
+      width: 28px;
+      height: 28px;
+    }
+
+    /* ── Страница ── */
+    .section {
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2rem;
+      padding: 4rem 2rem;
+      border-bottom: 1px solid #1a1a1a;
+      position: relative;
+    }
+
+    .section-label {
+      font-size: .7rem;
+      letter-spacing: .14em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .hero-title {
+      font-size: clamp(2.5rem, 7vw, 6rem);
+      font-weight: 800;
+      line-height: .95;
+      letter-spacing: -.03em;
+      text-align: center;
+      max-width: 14ch;
+    }
+
+    .hero-sub {
+      font-size: clamp(.85rem, 1.5vw, 1rem);
+      color: var(--muted);
+      text-align: center;
+      max-width: 44ch;
+      line-height: 1.7;
+    }
+
+    .btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1rem;
+      justify-content: center;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: .5rem;
+      padding: .85rem 2rem;
+      font-size: .9rem;
+      font-weight: 600;
+      letter-spacing: .02em;
+      border-radius: 999px;
+      border: 1.5px solid #333;
+      background: transparent;
+      color: var(--text);
+      transition: background .25s ease, border-color .25s ease, color .25s ease;
+    }
+
+    .btn:hover {
+      background: #1e1e1e;
+      border-color: #666;
+    }
+
+    .btn--filled {
+      background: var(--text);
+      color: #111;
+      border-color: var(--text);
+    }
+
+    .btn--filled:hover {
+      background: #ccc;
+      border-color: #ccc;
+      color: #111;
+    }
+
+    /* Card grid */
+    .card-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 1.25rem;
+      width: 100%;
+      max-width: 900px;
+    }
+
+    .card {
+      padding: 2rem 1.75rem;
+      border: 1px solid #1e1e1e;
+      border-radius: 10px;
+      background: #111;
+      transition: border-color .3s ease, background .3s ease;
+    }
+
+    .card:hover {
+      border-color: #333;
+      background: #141414;
+    }
+
+    .card__icon {
+      font-size: 1.5rem;
+      margin-bottom: 1rem;
+    }
+
+    .card__title {
+      font-size: 1rem;
+      font-weight: 600;
+      margin-bottom: .5rem;
+    }
+
+    .card__text {
+      font-size: .85rem;
+      color: var(--muted);
+      line-height: 1.6;
+    }
+
+    .click-hint {
+      font-size: .8rem;
+      color: #333;
+      letter-spacing: .08em;
+    }
+
+    /* Links */
+    a {
+      color: var(--text);
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+  </style>
+</head>
+<body>
+
+<!-- Canvas для следа -->
+<canvas id="trail-canvas"></canvas>
+
+<!-- Кастомный курсор -->
+<div id="cursor-dot"></div>
+<div id="cursor-ring"></div>
+
+<!-- ══ Section 1 ══ -->
+<section class="section">
+  <span class="section-label">Custom cursor + canvas trail</span>
+  <h1 class="hero-title">Move your cursor around</h1>
+  <p class="hero-sub">
+    За курсором тянется плавный след на Canvas. При наведении на интерактивные элементы курсор меняет форму. При клике — взрыв частиц.
+  </p>
+  <div class="btn-row">
+    <button class="btn btn--filled">Кликни меня</button>
+    <button class="btn">Ещё кнопка</button>
+    <a href="#">Ссылка</a>
+  </div>
+  <span class="click-hint">↓ кликай в любом месте</span>
+</section>
+
+<!-- ══ Section 2 ══ -->
+<section class="section">
+  <span class="section-label">Hover на карточки</span>
+  <div class="card-grid">
+    <div class="card">
+      <div class="card__icon">⬡</div>
+      <div class="card__title">Canvas API</div>
+      <div class="card__text">Низкоуровневая работа с 2D-контекстом, DPR-коррекция, rAF-луп.</div>
+    </div>
+    <div class="card">
+      <div class="card__icon">◎</div>
+      <div class="card__title">Физика частиц</div>
+      <div class="card__text">Velocity, gravity, friction — каждая частица живёт по своим законам.</div>
+    </div>
+    <div class="card">
+      <div class="card__icon">▲</div>
+      <div class="card__title">Pointer Events</div>
+      <div class="card__text">Canvas с pointer-events: none не блокирует клики по контенту под ним.</div>
+    </div>
+  </div>
+</section>
+
+<!-- ══ Section 3 ══ -->
+<section class="section" style="border:none">
+  <span class="section-label">Touch-friendly</span>
+  <p class="hero-sub">
+    На тачскринах кастомный курсор и след отключаются автоматически — системный курсор возвращается, canvas не рендерится.
+  </p>
+  <div class="btn-row">
+    <button class="btn">Ещё кнопка</button>
+    <button class="btn btn--filled">И эта тоже</button>
+  </div>
+</section>
+
+<script>
+/* ═══════════════════════════════════════════════════════════
+   Проверка: только на устройствах с точным указателем (мышь)
+═══════════════════════════════════════════════════════════ */
+if (!window.matchMedia('(pointer: fine)').matches) {
+  // Тачскрин — ничего не делаем
+} else {
+  initCursor();
+}
+
+function initCursor() {
+  var canvas  = document.getElementById('trail-canvas');
+  var ctx     = canvas.getContext('2d');
+  var dot     = document.getElementById('cursor-dot');
+  var ring    = document.getElementById('cursor-ring');
+
+  /* ── DPR-коррекция ── */
+  var DPR = window.devicePixelRatio || 1;
+
+  function resizeCanvas() {
+    canvas.width  = window.innerWidth  * DPR;
+    canvas.height = window.innerHeight * DPR;
+    ctx.scale(DPR, DPR);
+  }
+  resizeCanvas();
+  window.addEventListener('resize', function () {
+    resizeCanvas();
+  }, { passive: true });
+
+  /* ── Позиция мыши ── */
+  var mouseX = -200, mouseY = -200;
+  /* Ring лагирует за dot для плавности */
+  var ringX  = -200, ringY  = -200;
+  var RING_LERP = 0.12; /* коэффициент интерполяции */
+
+  /* ── След: массив точек ── */
+  /* Каждая точка: { x, y, age, maxAge, r }
+     age растёт каждый кадр; opacity = 1 - age/maxAge */
+  var trail = [];
+  var TRAIL_MAX_AGE = 38; /* кадров */
+  var TRAIL_RADIUS  = 3.5;
+  var TRAIL_SPACING = 4;  /* мин. расстояние между точками */
+  var lastTrailX = -999, lastTrailY = -999;
+
+  /* ── Частицы взрыва ── */
+  var particles = [];
+
+  function spawnBurst(x, y) {
+    var COUNT = 14;
+    for (var i = 0; i < COUNT; i++) {
+      var angle = (Math.PI * 2 / COUNT) * i + (Math.random() - .5) * .4;
+      var speed = 2.5 + Math.random() * 3.5;
+      particles.push({
+        x: x,
+        y: y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        r: 1.5 + Math.random() * 2.5,
+        life: 1,          /* 1 → 0 */
+        decay: .028 + Math.random() * .02,
+        gravity: .06 + Math.random() * .04,
+      });
+    }
+  }
+
+  /* ── Интерактивные элементы ── */
+  var hoverTargets = 'a, button, [role="button"], input, select, textarea, label';
+  var isHovering = false;
+
+  function checkHover(x, y) {
+    var el = document.elementFromPoint(x, y);
+    return el ? !!el.closest(hoverTargets) : false;
+  }
+
+  /* ── rAF луп ── */
+  function loop() {
+    /* Очищаем canvas */
+    ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+
+    /* Lerp ring к mouse */
+    ringX += (mouseX - ringX) * RING_LERP;
+    ringY += (mouseY - ringY) * RING_LERP;
+
+    /* Позиционируем DOM-курсор */
+    dot.style.left  = mouseX + 'px';
+    dot.style.top   = mouseY + 'px';
+    ring.style.left = ringX  + 'px';
+    ring.style.top  = ringY  + 'px';
+
+    /* Добавляем точку следа если переместились достаточно */
+    var dx = mouseX - lastTrailX;
+    var dy = mouseY - lastTrailY;
+    if (Math.sqrt(dx*dx + dy*dy) > TRAIL_SPACING) {
+      trail.push({ x: mouseX, y: mouseY, age: 0, maxAge: TRAIL_MAX_AGE, r: TRAIL_RADIUS });
+      lastTrailX = mouseX;
+      lastTrailY = mouseY;
+    }
+
+    /* Рисуем и старим след */
+    for (var i = trail.length - 1; i >= 0; i--) {
+      var p = trail[i];
+      p.age++;
+      if (p.age >= p.maxAge) {
+        trail.splice(i, 1);
+        continue;
+      }
+      var progress = p.age / p.maxAge;     /* 0 → 1 */
+      var alpha    = (1 - progress) * 0.55;
+      var radius   = p.r * (1 - progress * .5);
+
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(232, 232, 232, ' + alpha + ')';
+      ctx.fill();
+    }
+
+    /* Рисуем и двигаем частицы взрыва */
+    for (var j = particles.length - 1; j >= 0; j--) {
+      var pt = particles[j];
+      pt.x  += pt.vx;
+      pt.y  += pt.vy;
+      pt.vy += pt.gravity;     /* гравитация */
+      pt.vx *= .96;            /* воздушное сопротивление */
+      pt.life -= pt.decay;
+
+      if (pt.life <= 0) {
+        particles.splice(j, 1);
+        continue;
+      }
+
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, pt.r * pt.life, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(232, 232, 232, ' + (pt.life * .9) + ')';
+      ctx.fill();
+    }
+
+    requestAnimationFrame(loop);
+  }
+
+  /* ── Слушатели ── */
+  document.addEventListener('mousemove', function (e) {
+    mouseX = e.clientX;
+    mouseY = e.clientY;
+
+    var hovering = checkHover(mouseX, mouseY);
+
+    if (hovering !== isHovering) {
+      isHovering = hovering;
+      dot.classList.toggle('is-hovering', isHovering);
+      ring.classList.toggle('is-hovering', isHovering);
+    }
+  }, { passive: true });
+
+  document.addEventListener('mousedown', function (e) {
+    dot.classList.add('is-clicking');
+    ring.classList.add('is-clicking');
+    spawnBurst(e.clientX, e.clientY);
+  });
+
+  document.addEventListener('mouseup', function () {
+    dot.classList.remove('is-clicking');
+    ring.classList.remove('is-clicking');
+  });
+
+  /* Курсор скрывается когда уходит за пределы окна */
+  document.addEventListener('mouseleave', function () {
+    dot.style.opacity  = '0';
+    ring.style.opacity = '0';
+  });
+  document.addEventListener('mouseenter', function () {
+    dot.style.opacity  = '1';
+    ring.style.opacity = '1';
+  });
+
+  requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
